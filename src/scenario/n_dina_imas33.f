@@ -512,8 +512,10 @@ c checks that the first equilibrium exists
           call get_flux_contours(x_cont, y_cont)
           spsi = dabs((psi_eq_xx(n) - psi_eq_xx(1))/(psval(n) - psval(1)))
           fpol_xx(n) = bt0_dir*(rs0/100.d0)*f(n+1)/10.d0
+c q_95 at 95% of the flux of the last closed flux surface (psep: separatrix
+c or limiter surface), which lies outside the boundary (psi_norm = 1 here)
           psin95 = 0.95d0
-          if (ksepa .eq. 1 .and. pbound .ne. pmag) then
+          if (pbound .ne. pmag) then
             sep_frac = (psep - pmag)/(pbound - pmag)
             if (sep_frac .gt. 1.d0) psin95 = dmin1(0.95d0*sep_frac, 1.d0)
           end if

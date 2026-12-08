@@ -1089,6 +1089,8 @@ equilibrium%time(CurTimeStep) = tt
         ! Plasma boundary
         equilibrium%time_slice(CurTimeStep)%boundary%type = ksepa ! 0 is limiter, 1 is diverted
         equilibrium%time_slice(CurTimeStep)%boundary%psi = psi_bnd ![Wb]
+        ! boundary flux / separatrix flux: only when diverted, since when limited
+        ! psi_sep is deceptively the flux of the limiter surface, not of the separatrix
         if (ksepa.eq.1 .and. psi_sep.ne.psi_ax) then
           equilibrium%time_slice(CurTimeStep)%boundary%psi_norm = (psi_bnd - psi_ax)/(psi_sep - psi_ax)
         end if
@@ -1108,7 +1110,10 @@ equilibrium%time(CurTimeStep) = tt
         
         
         ! Main separatrix
-        equilibrium%time_slice(CurTimeStep)%boundary_separatrix%psi = psi_sep ! [Wb]
+        ! the flux through the X-point: when limited, psi_sep is the limiter surface
+        if (ksepa.eq.1) then
+          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%psi = psi_sep ! [Wb]
+        end if
         equilibrium%time_slice(CurTimeStep)%boundary_separatrix%type = ksepa ! 0 is limiter, 1 is diverted
         allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%outline%r(n_sep))
         allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%outline%z(n_sep))
@@ -1126,12 +1131,6 @@ equilibrium%time(CurTimeStep) = tt
                    
         else
           ! Diverted plasma
-          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%active_limiter_point%r = wr_imas(102) ! Closest wall point
-          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%active_limiter_point%z = wr_imas(103)
-
-          equilibrium%time_slice(CurTimeStep)%boundary%active_limiter_point%r = wr_imas(102)
-          equilibrium%time_slice(CurTimeStep)%boundary%active_limiter_point%z = wr_imas(103)
-          
           allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1))
             equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1)%r = wr_imas(15)
             equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1)%z = wr_imas(16)
@@ -1190,7 +1189,8 @@ equilibrium%time(CurTimeStep) = tt
 
 
     equilibrium%time_slice(CurTimeStep)%profiles_1d%psi(1:n) = psi_eq(1:n)
-    if (ksepa.eq.1 .and. psi_sep.ne.psi_ax) then
+    ! psi_norm is normalised to the lcfs, sep or limiter
+    if (abs(psi_sep - psi_ax).ge.abs(psi_bnd - psi_ax) .and. psi_bnd.ne.psi_ax) then
       psi_ref = psi_sep
     else
       psi_ref = psi_bnd
