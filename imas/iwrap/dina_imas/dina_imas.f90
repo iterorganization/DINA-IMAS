@@ -1141,6 +1141,12 @@ equilibrium%time(CurTimeStep) = tt
                    
         else
           ! Diverted plasma
+          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%active_limiter_point%r = wr_imas(102) ! Closest wall point
+          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%active_limiter_point%z = wr_imas(103)
+
+          equilibrium%time_slice(CurTimeStep)%boundary%active_limiter_point%r = wr_imas(102)
+          equilibrium%time_slice(CurTimeStep)%boundary%active_limiter_point%z = wr_imas(103)
+          
           allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1))
             equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1)%r = wr_imas(15)
             equilibrium%time_slice(CurTimeStep)%boundary_separatrix%x_point(1)%z = wr_imas(16)
