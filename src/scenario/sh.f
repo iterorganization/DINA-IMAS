@@ -1907,3 +1907,113 @@ c     Export profiles and currents for the inverse equilibrium.
 
       return
       end
+
+
+c     Write the test current profile.
+      subroutine wr_tok1()
+      include 'double.inc'
+      include 'new_com.inc'
+
+      call wr_tok1_c(
+     *   n,pi,kpr,tt)
+
+      return
+      end
+
+
+c     Write the test current profile.
+      subroutine wr_tok1_c(
+     *   n,pi,kpr,tt)
+
+      include 'parf0'
+      include 'double.inc'
+c	 implicit real *8 (a-h,o-z)
+
+      common /c_tok1_eq/tok1_eq(npo)
+
+      character *20 apr
+
+71	FORMAT(5X,A10/,(2x,6(1PE11.3)))
+
+      i_en=i_en+1
+
+      open (unit=43,file='tok1_eq.dat',form='formatted')
+
+
+5000    format (6(1pe14.6))
+
+      write (43,*)n,tt
+      write (43,5000)(tok1_eq(i),i=1,n)
+
+      close(43)
+
+      if(kpr.eq.1)print *,' tt tok1_eq.dat is written',tt
+
+      return
+      end
+
+
+c     Read the test equilibrium state.
+      subroutine shape_equil3()
+      include 'double.inc'
+      include 'new_com.inc'
+
+      call shape_equil3_c(
+     *  tt,n,te0,tq0,
+     *  npf,pf,
+     *  ncam,tcam,tpl,kpr,
+     *  rmag,zmag,
+     *  pne,pf_turns)
+
+      return
+      end
+
+
+c     Read the test equilibrium state.
+      subroutine shape_equil3_c(
+     *  tt,nutab,te0,tq0,
+     *  npf,pf,
+     *  ncam,tcam,tpl,kpr,
+     *  rmag,zmag,
+     *  pne,pf_turns)
+
+      include 'double.inc'
+
+      dimension te0(*),tq0(*),pf(*),tcam(*),pne(*),pf_turns(*)
+
+      character *12 apr
+
+      i_sh=i_sh+1
+      if(i_sh.eq.1)then
+      open (unit=43,file='equil_data2.dat',form='formatted')
+      if(kpr.eq.1)print *,' tt n npf ncam===',tt,nutab,npf,ncam
+      end if
+
+      read (43,*)tt,tpl
+      read (43,*)nutab
+      read (43,5000)(pne(i),i=1,nutab)
+      read (43,5000)(te0(i),i=1,nutab)
+      read (43,5000)(tq0(i),i=1,nutab)
+      read (43,*)ncam
+      read(43,5000)(tcam(k),k=1,ncam)
+      read (43,*)npf
+      read(43,5000)(pf(k),k=1,npf)
+      read (43,*)rmag,zmag
+
+      close (unit=43)
+
+      do i=1,npf
+!         pf(i) = pf(i)*pf_turns(i)
+      enddo
+
+
+71	FORMAT(20X,A8/,(6(1X,1PE10.3)))
+
+5000    format (16(1p,1e16.7e3))
+
+      if(kpr.eq.1)print *,' from read_equil tt tpl',tt,tpl
+      if(kpr.eq.1)print *,' from read_equil tcam',tcam(1),tcam(8)
+      if(kpr.eq.1)print *,' from read_equil pf',pf(1),pf(8)
+
+      return
+      end

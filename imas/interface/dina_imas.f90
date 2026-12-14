@@ -30,9 +30,17 @@ subroutine dina_imas(&
 
 use ids_schemas
 use ids_routines
+use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+use f90_file_reader, only: file2buffer
+use xml2eg_mdl, only: xml2eg_parse_memory, xml2eg_get, type_xml2eg_document, xml2eg_free_doc
 !implicit none
 include 'double.inc'
 
+
+type(ids_parameters_input), save :: codeparam
+integer :: error_flag
+integer :: inverse_xml_unit=1
+character(len=160) :: inverse_error
 
 type (ids_em_coupling), INTENT(IN)  :: em_coupling0
 type (ids_equilibrium), INTENT(IN) :: equilibrium0
@@ -100,6 +108,11 @@ real(ids_real) ::time_eq_c
 
 real(ids_real) :: tpl = 1000.d0, tt = 0.d0
 real(ids_real) :: psi_ax,psi_bnd,psi_sep,psi_sep2,psi_ext
+real(ids_real) :: inverse_psi_boundary
+common /c_psi_bound/inverse_psi_boundary
+integer :: inverse_time_index
+common /c_k_time/inverse_time_index
+integer, save :: inverse_key_pp=1, inverse_key_ff=0, inverse_file_test=0
 real(ids_real) :: rs0 = 1.d0, bt0 = 1.d0
 real(ids_real) :: betap = 0.d0, betat = 0.d0, betan = 0.d0
 real(ids_real) :: tene, teit_98
@@ -179,6 +192,8 @@ flush(6)
 
 
 if (loop_count == 0) then ! convert input trees to local variables before calling dina
+
+call file2buffer('codeparam_dina.xml', inverse_xml_unit, codeparam%parameters_value)
 
 call cpu_time(cpu_old)
 
@@ -276,7 +291,13 @@ end if
 
  call vic_turn()
  !call dina_data_read()
- call dina_data_read_imas(pulse_schedule)
+ call dina_data_read_imas(pulse_schedule, codeparam)
+
+ call configure_inverse_inputs(inverse_error)
+ if (error_flag /= 0) then
+   write(*,*) trim(inverse_error)
+   stop 1
+ end if
  !call general_data_read()
 
 
@@ -840,15 +861,14 @@ call get_contr_signals(vchopper)
 
 write(*,*) '!!!dina_0 enter'
 
-write(*,*) 'call bound_psgrid()'
-!      green functions calculation
-    call bound_psgrid()
-        print *,' call bound_psgrid'
-
-!      This stop just during testing new routines,
-!      Just so I can skip the parts that haven’t changed
-!      and not waste time during the testrun
-!    stop
+if (loop_count == 1) then
+  call prepare_inverse_boundary(inverse_error)
+  if (error_flag /= 0) then
+    write(*,*) trim(inverse_error)
+    stop 1
+  end if
+  call bound_psgrid()
+end if
 
 	call dina_0()
 
@@ -1915,7 +1935,182 @@ flush(6)
 
 
 
+if (inverse_file_test == 1) stop
+
 return
+
+contains
+
+subroutine configure_inverse_inputs(message)
+  implicit none
+  intrinsic :: sqrt
+  character(len=*), intent(out) :: message
+  type(type_xml2eg_document) :: doc
+  character(len=16) :: boundary_source, weight_source, boundary_units
+  character(len=1024) :: boundary_file
+  integer :: n_boundary, n_weights, point, coil, circuit, n_times
+  integer :: profile_count, test_count, test_pp, test_ff, test_eddy
+  real(ids_real) :: boundary_r(ntet), boundary_z(ntet), weights(kf), weight, scale
+  logical :: assigned(kf), read_error
+  real(ids_real) :: profile_rho(npo), profile_jtor(npo), flux_span
+
+  call xml2eg_parse_memory(codeparam%parameters_value, doc)
+  call xml2eg_get(doc, 'inverse_boundary_source', boundary_source, read_error)
+  if (read_error) boundary_source = 'imas'
+  call xml2eg_get(doc, 'inverse_pf_weight_source', weight_source, read_error)
+  if (read_error) weight_source = 'imas'
+  call xml2eg_get(doc, 'inverse_boundary_file', boundary_file, read_error)
+  if (read_error) boundary_file = ''
+  call xml2eg_get(doc, 'inverse_boundary_file_units', boundary_units, read_error)
+  if (read_error) boundary_units = 'cm'
+  call xml2eg_get(doc, 'inverse_key_pp', inverse_key_pp, read_error)
+  if (read_error) inverse_key_pp = 1
+  call xml2eg_get(doc, 'inverse_key_ff', inverse_key_ff, read_error)
+  if (read_error) inverse_key_ff = 0
+  call xml2eg_free_doc(doc)
+
+  error_flag = 1
+  if (boundary_source /= 'file' .and. boundary_source /= 'imas') then
+    message = 'inverse_boundary_source must be file or imas'
+    return
+  end if
+  if (weight_source /= 'file' .and. weight_source /= 'imas') then
+    message = 'inverse_pf_weight_source must be file or imas'
+    return
+  end if
+  if (inverse_key_pp < 0 .or. inverse_key_pp > 1 .or. inverse_key_ff < 0 .or. inverse_key_ff > 1) then
+    message = 'inverse_key_pp and inverse_key_ff must be 0 or 1'
+    return
+  end if
+  scale = 1.d0
+  select case (boundary_units)
+  case ('cm')
+  case ('m')
+    scale = 100.d0
+  case default
+    message = 'inverse_boundary_file_units must be cm or m'
+    return
+  end select
+
+  n_boundary = 0
+  if (boundary_source == 'imas') then
+    message = 'Invalid pulse_schedule position_control/boundary_outline or time'
+    associate (control => pulse_schedule%position_control)
+      if (.not. associated(control%boundary_outline)) return
+      n_boundary = size(control%boundary_outline)
+      if (n_boundary < 1 .or. n_boundary > ntet) return
+      do point = 1, n_boundary
+        associate (outline => control%boundary_outline(point))
+          if (.not. associated(outline%r%reference%data) .or. .not. associated(outline%z%reference%data)) return
+          if (.not. associated(outline%r%reference%time) .or. .not. associated(outline%z%reference%time)) return
+          n_times = size(outline%r%reference%time)
+          if (n_times < 1 .or. size(outline%r%reference%data) /= n_times) return
+          n_times = size(outline%z%reference%time)
+          if (n_times < 1 .or. size(outline%z%reference%data) /= n_times) return
+          if (.not. ieee_is_finite(outline%r%reference%time(1))) return
+          if (.not. ieee_is_finite(outline%z%reference%time(1))) return
+          boundary_r(point) = outline%r%reference%data(1)
+          boundary_z(point) = outline%z%reference%data(1)
+          if (.not. ieee_is_finite(boundary_r(point)) .or. .not. ieee_is_finite(boundary_z(point))) return
+          if (boundary_r(point) <= 0.d0) return
+        end associate
+      end do
+    end associate
+  end if
+
+  n_weights = 0
+  if (weight_source == 'imas') then
+    message = 'Missing or invalid equilibrium0 constraints/pf_current weights'
+    if (.not. associated(equilibrium0%time_slice)) return
+    if (size(equilibrium0%time_slice) < 1 .or. npf < 1 .or. npf >= kf) return
+    assigned = .false.
+    associate (currents => equilibrium0%time_slice(1)%constraints%pf_current)
+      if (.not. associated(currents)) return
+      if (size(currents) /= npfa) return
+      do coil = 1, npfa
+        circuit = ncirc(coil)
+        if (circuit < 1 .or. circuit > npf) return
+        weight = currents(coil)%weight
+        if (.not. ieee_is_finite(weight)) return
+        if (weight < 0.d0) return
+        if (assigned(circuit)) then
+          if (weight /= weights(circuit)) then
+            message = 'IMAS PF weights must match for coils connected to the same DINA circuit'
+            return
+          end if
+        else
+          weights(circuit) = weight
+          assigned(circuit) = .true.
+        end if
+      end do
+    end associate
+    if (.not. all(assigned(1:npf))) return
+    n_weights = npf
+  end if
+
+  call set_inverse_inputs(n_boundary, boundary_r, boundary_z, n_weights, weights, boundary_file, scale)
+  call inverse_profile_options(.true., inverse_key_pp, inverse_key_ff)
+  call read_inverse_keys(test_count, test_pp, test_ff, test_eddy, inverse_file_test)
+  inverse_time_index = 1
+
+  profile_count = 0
+  if (test_ff == 1 .and. inverse_file_test == 0) then
+    message = 'Missing or invalid first equilibrium IDS current profile'
+    if (.not. associated(equilibrium0%time_slice)) return
+    if (size(equilibrium0%time_slice) < 1) return
+    associate (profile => equilibrium0%time_slice(1)%profiles_1d)
+      if (.not. associated(profile%psi) .or. .not. associated(profile%j_tor)) return
+      profile_count = size(profile%psi)
+      if (profile_count < 2 .or. profile_count > npo) return
+      if (size(profile%j_tor) /= profile_count) return
+      if (.not. all(ieee_is_finite(profile%psi))) return
+      if (.not. all(ieee_is_finite(profile%j_tor))) return
+      flux_span = profile%psi(profile_count) - profile%psi(1)
+      if (flux_span == 0.d0) return
+      profile_rho(1:profile_count) = (profile%psi - profile%psi(1)) / flux_span
+      do point = 2, profile_count
+        if (profile_rho(point) <= profile_rho(point-1)) return
+      end do
+      profile_rho(1:profile_count) = sqrt(profile_rho(1:profile_count))
+      profile_jtor(1:profile_count) = profile%j_tor
+    end associate
+  end if
+  call inverse_current_profile(.true., profile_count, profile_rho, profile_jtor)
+  message = ''
+  error_flag = 0
+end subroutine configure_inverse_inputs
+
+! Export the first input contour for the inverse-solver tests.
+subroutine prepare_inverse_boundary(message)
+  implicit none
+  character(len=*), intent(out) :: message
+
+  error_flag = 0
+  message = ''
+  n_bnd = 0
+  inverse_psi_boundary = 0.d0
+  if (.not. associated(equilibrium0%time_slice)) return
+  if (size(equilibrium0%time_slice) < 1) return
+  inverse_psi_boundary = equilibrium0%time_slice(1)%global_quantities%psi_boundary
+
+  associate (outline => equilibrium0%time_slice(1)%boundary%outline)
+    if (.not. associated(outline%r) .and. .not. associated(outline%z)) return
+    error_flag = 1
+    message = 'Invalid first equilibrium IDS boundary outline'
+    if (.not. associated(outline%r) .or. .not. associated(outline%z)) return
+    n_bnd = size(outline%r)
+    if (n_bnd < 1 .or. n_bnd > ntet) return
+    if (size(outline%z) /= n_bnd) return
+    if (.not. all(ieee_is_finite(outline%r)) .or. .not. all(ieee_is_finite(outline%z))) return
+    xbound(1:n_bnd) = outline%r
+    ybound(1:n_bnd) = outline%z
+  end associate
+
+  call wr_bound(tt, n_bnd, xbound, ybound)
+  error_flag = 0
+  message = ''
+end subroutine prepare_inverse_boundary
+
 end subroutine
 
 

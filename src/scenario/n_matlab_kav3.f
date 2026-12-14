@@ -134,6 +134,10 @@
       common /c_tran2/k_ener_ext,k_dens_ext,k_ajb_ext
       common /c_dw_c14/tay_dw_c14
 
+      common /c_eddy/key_eddy
+      common /c_k_time/k_time
+      integer file_test
+
       common /c_tt_kavin2_c1/tt_rampup_c1,dt_end_sim_c1,
      * dtpl_term_l_c1,cIp_end_c1,CS1_eob_c1,rms_noise_c1
 
@@ -295,43 +299,119 @@ c---
 
 c*** Input of PF turns - must be consistent with 'koor' file!
       call vic_turn()
-      call wr_equil3()
 
+c     for test this key
       i_rev=11
-      i_transp=1
 
-      if(i_rev.eq.11)then
+      call read_inverse_keys(kk_time,key_pp,key_ff,key_eddy,
+     *                       file_test)
+
+      if(key_pp.eq.0.and.key_ff.eq.0)i_transp=0
+      if(key_pp.eq.1.and.key_ff.eq.0)i_transp=1
+      if(key_pp.eq.0.and.key_ff.eq.1)i_transp=3
+      if(key_pp.eq.1.and.key_ff.eq.1)i_transp=2
+
+      print *,' i_transp== kk_time',i_transp,kk_time
+
+      do k_time=1,kk_time
+
+        print *,' k_time kk_time',k_time,kk_time
+
         call bound_psgrid()
+
+!      i_transp=3
+
+        if(key_ff.eq.1)then
+          if(file_test.eq.1)then
+            call read_tok1()
+          else
+            call load_inverse_current_profile()
+          end if
+        end if
+
+!      call shape_equil3()
+
         call plas_circ()
+
         call bound_pf_calc()
+
         call ptoke0()
+
         kzref=0
         krref=0
+
         call ptoke1()
 
-        if(i_transp.eq.1)call pp_eq_calc()
-        do iii=1,50
-          call bound_pf_calc()
-          call ptoke1()
-          if(i_transp.eq.1)call pp_eq_calc()
-          print *,' iii==',iii
-          if(it1.eq.0)exit
+        if(i_transp.eq.1)then
+          call pp_eq_calc()
+        end if
+        if(i_transp.eq.2)then
+          call pp_eq_calc()
+        end if
+
+        do kk=1,1
+
+          do iii=1,50
+!      do iii=1,150
+            call bound_pf_calc()
+            call ptoke1()
+
+            if(i_transp.eq.3)then
+              print *,' ---iii== map_eq()',iii
+              call map_eq()
+              call pff_calc2()
+            end if
+
+            if(i_transp.eq.1)then
+              call pp_eq_calc()
+            end if
+            if(i_transp.eq.2)then
+              call pp_eq_calc()
+              print *,' iii== map_eq()',iii
+              call map_eq()
+              call pff_calc2()
+            end if
+
+            print *,' iii==',iii
+            if(it1.eq.0)exit
+          end do
+
+          print *,' kk==',kk
+
+          eps2=1.d-6
+          call stabilize(ich,i_graph)
+
         end do
 
-        eps2=1.d-6
-        call stabilize(ich,i_graph)
+        call write_pf_calc()
+
+        call v_sec()
+
+        call rz_fit_test()
+
+        call index_calc()
+
         call write_bound()
-      end if
+        call write_psi_bound()
+
+      end do
+
+      call write_surf()
+
+!        call wr_tok1()
+
+!        return
+
+      if(file_test.eq.1)stop
+
+
+
+
 
       apr='-dmn-'
       if(kpr.eq.1)print 71,apr,(dmn(i),i=n-5,n)
       call v_sec()
-      if(i_rev.eq.11)call write_surf()
       call map_ps()
-!      call dm0_calc()
-
- !        stop
-	call map_ps()
 
 	call map_tor()
 	call eq_res_ps()
@@ -356,6 +436,7 @@ c*** Input of PF turns - must be consistent with 'koor' file!
 
 	call pp_calc()
 	call pff_calc()
+      if(file_test.eq.1)stop
 
  !     return
 
@@ -976,64 +1057,120 @@ c
 c     Relax the equilibrium while reducing virtual-coil currents.
       subroutine stabilize(ich_xx,i_graph_xx)
       include 'double.inc'
+
       include 'new_com.inc'
+
+
+
       call stabilize_c(ich_xx,i_graph_xx,
+
      *  rref,zref,bvert,brad,it1,dx,dy,
+
      *  rmag,zmag,pmag,psep,zsep,kpr,
-     *  krref,kzref)
+     *  krref,kzref,tpl)
+
+
+
       return
+
       end
       subroutine stabilize_c(ich,i_graph,
+
      *  rl,zl,clr,clz,it1,dx,dy,
+
      *  rmag,zmag,pmag,psep,zsep,kpr,
-     *  krref,kzref)
+     *  krref,kzref,tpl)
+
       include 'double.inc'
+
       common
      *  /c_pf_coils/pf_coils(2)
+
       character *30 apr
+
       dimension a_print(200)
+
+
+
       pbound=psep
+
       iter=0
+
 c	ceps=0.1
+
 c	ceps=0.02
+
       ceps=0.02
+
       pf_coils(1)=-1000.*1
       pf_coils(2)=2000.*1
- 1000 continue
+
+
       it1=1
+
+
+
       int_it=0
+
 !     rl=rmag-21
 !     zl=zmag-20
+
       rl=rmag
       zl=zmag
-    1 continue
-      int_it=int_it+1
-      if(int_it.eq.1)then
-        kzref=0
-        krref=0
-        clr=0.
-        clz=0.
-        pf_coils(1)=-1000.*0
-        pf_coils(2)=2000.*0
-        call ptoke1()
-        if(kpr.eq.1)print *,' ITER rmag zmag==',iter,rmag,zmag
-!      rl=0.5*(rmag+rl)
-        zl=-zmag+2.*zl
-        rl=(rmag+2.*rl)/3.
-        kzref=1
-        krref=5
-        if(kpr.eq.1)print *,' ITER rl zl==',iter,rl,zl
-      end if
-      call ptoke1()
-      if(int_it.gt.5)it1=0
-      if(it1.eq.1)go to 1
-      err=dabs( pf_coils(1))+dabs( pf_coils(2))
-      int_it=0
-      iter=iter+1
-      if(kpr.eq.1)print *,' ITER err iter==',err,iter
-      if(err.gt.1.and.iter.le.500)go to 1
+
+
+c     Continue until the sum of absolute virtual-coil currents
+c     is below 4e-4*Ip or the iteration limit is reached.
+      do
+        do
+          int_it=int_it+1
+
+          if(int_it.eq.1)then
+            kzref=0
+            krref=0
+            clr=0.
+            clz=0.
+
+            pf_coils(1)=-1000.*0
+            pf_coils(2)=2000.*0
+
+            call ptoke1()
+
+            if(kpr.eq.1)print *,' ITER rmag zmag==',iter,rmag,zmag
+
+!           rl=0.5*(rmag+rl)
+            zl=-zmag+2.*zl
+            rl=(rmag+2.*rl)/3.
+
+            kzref=1
+            krref=5
+            if(kpr.eq.1)print *,' ITER rl zl==',iter,rl,zl
+          end if
+
+          call ptoke1()
+
+          if(int_it.gt.5)it1=0
+          if(it1.ne.1)exit
+        end do
+
+        err=dabs(pf_coils(1))+dabs(pf_coils(2))
+
+        int_it=0
+        iter=iter+1
+        err_pf=4.*tpl*1.e-4
+
+        if(kpr.eq.1)print *,' ITER err err_pf iter==',err,err_pf,iter
+        if(.not.(err.gt.err_pf.and.iter.le.500))exit
+      end do
+
+
 !	if(kpr.eq.1)print *,' ITER err iter==',err,iter
+
       if(kpr.eq.1)print *,' ITER clr clz crz==',iter,clr,clz,crz
+
 !      stop
+
+
       return
+
       end
