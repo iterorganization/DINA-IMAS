@@ -99,7 +99,7 @@ real(ids_real) ::time_eq_c
 
     
 real(ids_real) :: tpl = 1000.d0, tt = 0.d0
-real(ids_real) :: psi_ax,psi_bnd,psi_sep,psi_sep2,psi_ext
+real(ids_real) :: psi_ax,psi_bnd,psi_sep,psi_sep2,psi_ext,psi_ref
 real(ids_real) :: rs0 = 1.d0, bt0 = 1.d0
 real(ids_real) :: betap = 0.d0, betat = 0.d0, betan = 0.d0
 real(ids_real) :: tene, teit_98
@@ -111,6 +111,7 @@ real(ids_real) :: tokc = 0.d0
 real(ids_real) :: x(nr),y(nz),psi(nr,nz),psi1(nr,nz),curr_d(nr,nz)
 
 real(ids_real) :: a(npo),ai(npo),psi_tr(npo),psi_eq(npo),phi_1D(npo),tok1(npo),q(npo)
+real(ids_real) :: q_bnd_eq
 real(ids_real) :: a_tr(npo)
 real(ids_real) :: a_xx(npo),ai_xx(npo)
 
@@ -1088,6 +1089,11 @@ equilibrium%time(CurTimeStep) = tt
         ! Plasma boundary
         equilibrium%time_slice(CurTimeStep)%boundary%type = ksepa ! 0 is limiter, 1 is diverted
         equilibrium%time_slice(CurTimeStep)%boundary%psi = psi_bnd ![Wb]
+        ! boundary flux / separatrix flux: only when diverted, since when limited
+        ! psi_sep is deceptively the flux of the limiter surface, not of the separatrix
+        if (ksepa.eq.1 .and. psi_sep.ne.psi_ax) then
+          equilibrium%time_slice(CurTimeStep)%boundary%psi_norm = (psi_bnd - psi_ax)/(psi_sep - psi_ax)
+        end if
         equilibrium%time_slice(CurTimeStep)%boundary%geometric_axis%r = wr_imas(3)
         !equilibrium%time_slice(CurTimeStep)%boundary%geometric_axis%z = wr_imas()
         equilibrium%time_slice(CurTimeStep)%boundary%minor_radius = wr_imas(4)
@@ -1104,7 +1110,10 @@ equilibrium%time(CurTimeStep) = tt
         
         
         ! Main separatrix
-        equilibrium%time_slice(CurTimeStep)%boundary_separatrix%psi = psi_sep ! [Wb]
+        ! the flux through the X-point: when limited, psi_sep is the limiter surface
+        if (ksepa.eq.1) then
+          equilibrium%time_slice(CurTimeStep)%boundary_separatrix%psi = psi_sep ! [Wb]
+        end if
         equilibrium%time_slice(CurTimeStep)%boundary_separatrix%type = ksepa ! 0 is limiter, 1 is diverted
         allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%outline%r(n_sep))
         allocate(equilibrium%time_slice(CurTimeStep)%boundary_separatrix%outline%z(n_sep))
@@ -1186,6 +1195,17 @@ equilibrium%time(CurTimeStep) = tt
 
 
     equilibrium%time_slice(CurTimeStep)%profiles_1d%psi(1:n) = psi_eq(1:n)
+    ! psi_norm is normalised to the lcfs, sep or limiter
+    if (abs(psi_sep - psi_ax).ge.abs(psi_bnd - psi_ax) .and. psi_bnd.ne.psi_ax) then
+      psi_ref = psi_sep
+    else
+      psi_ref = psi_bnd
+    end if
+    if (psi_ref.ne.psi_ax) then
+      allocate(equilibrium%time_slice(CurTimeStep)%profiles_1d%psi_norm(n))
+      equilibrium%time_slice(CurTimeStep)%profiles_1d%psi_norm(1:n) = &
+        (psi_eq(1:n) - psi_ax)/(psi_ref - psi_ax)
+    end if
 
     equilibrium%time_slice(CurTimeStep)%profiles_1d%pressure(1:n) = press(1:n) ![Pa]
 
@@ -1298,6 +1318,7 @@ equilibrium%time(CurTimeStep) = tt
 
 
 write(*,*) '!!!dina_outp_tr enter'
+q_bnd_eq = q(n)
 	call dina_outp_tr(n, tpl, tt, &
      & a,psi_tr,q,&
      & sigma,tok1,jbut,aj0,ajae,&
@@ -1386,7 +1407,7 @@ AllocIfNull1(summary%local%separatrix%position%psi, psi_sep)
 AllocIfNull1(summary%local%separatrix%position%rho_tor_norm, a(n))
 
 
-AllocIfNull1(summary%local%separatrix%q%value, wr_imas(17))
+AllocIfNull1(summary%local%separatrix%q%value, q_bnd_eq)
 AllocIfNull1(summary%local%separatrix%zeff%value, zeff(n))
 AllocIfNull1(summary%local%separatrix%t_e%value, te0(n))
 AllocIfNull1(summary%local%separatrix%t_i_average%value, tq0(n))
