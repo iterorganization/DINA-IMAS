@@ -300,6 +300,10 @@ c---
 c*** Input of PF turns - must be consistent with 'koor' file!
       call vic_turn()
 
+      do i=1,npf
+        pf0(i)=pf(i)
+      end do
+
 c     for test this key
       i_rev=11
 
@@ -354,6 +358,7 @@ c     for test this key
           do iii=1,50
 !      do iii=1,150
             call bound_pf_calc()
+            print *,' ---iii== pf0(1)',iii,pf0(1)
             call ptoke1()
 
             if(i_transp.eq.3)then

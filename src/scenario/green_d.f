@@ -795,7 +795,7 @@ c
       call load_inverse_weights()
 
       do i=1,npf
-      pf0(i)=pf(i)
+!     pf0(i)=pf(i)
       cur_ref(i)=pf0(i)
       print *,' ---i pf pf-=',i,pf(i),pf0(i)
       end do
@@ -1463,23 +1463,22 @@ c     Write the boundary points and time.
 
  5000 format(4(1x,1pe14.7))
 
-      i_wr=1
-
-      if(i_wr.eq.1)then
-        open (unit=61,file='xy_bound',
-     *  form='formatted')
-
-        write (61,*)jbound,tt
-
-        write (61,*)'i,ind_bound(i),xbound(i),ybound(i)'
-        do i=1,jbound
-          ind_bound=1
-          write (61,*)i,ind_bound,xbound(i),ybound(i)
-        end do
-        close (61)
-
-
+      i_en=i_en+1
+      if(i_en.eq.1)then
+        open (unit=61,file='xy_bound.dat',
+     *        form='formatted')
+      else
+        open (unit=61,file='xy_bound.dat',
+     *        position='append',form='formatted')
       end if
+
+      write (61,*)jbound,tt
+      write (61,*)'i,ind_bound(i),xbound(i),ybound(i)'
+      do i=1,jbound
+        ind_bound=1
+        write (61,*)i,ind_bound,xbound(i),ybound(i)
+      end do
+      close (61)
 
       return
       end
