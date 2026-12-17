@@ -1,10 +1,9 @@
 !> dina_data_read is the main subroutine to read the input code parameters
 
-subroutine dina_data_read_imas(psch)
+subroutine dina_data_read_imas(psch, codeparam)
 
-use ids_schemas, only: ids_pulse_schedule
+use ids_schemas, only: ids_pulse_schedule, ids_parameters_input
 
-use f90_file_reader, only: file2buffer
 use xml2eg_mdl, only: xml2eg_parse_memory, xml2eg_get, type_xml2eg_document, xml2eg_free_doc
 
 	include 'double.inc'
@@ -16,6 +15,7 @@ use xml2eg_mdl, only: xml2eg_parse_memory, xml2eg_get, type_xml2eg_document, xml
 include 'imas_interface.inc'
 
 type (ids_pulse_schedule)   :: psch
+type(ids_parameters_input), intent(in) :: codeparam
 
         COMMON /pf1/npf,pf(kf),pf0(kf)
         common /ge5/kpr
@@ -76,10 +76,7 @@ type (ids_pulse_schedule)   :: psch
      common /c_q_test/q_test
 
      
-character(len=30) :: ConfigFile = 'DINA_Parameters.xml'
 type(type_xml2eg_document) :: doc
-character(len=132), pointer :: buffer(:) => NULL()
-integer :: io_unit = 1
 logical :: errorflag
 character(len=200):: gaps_r_str, gaps_z_str
 character(len=200):: ncircuit_str, dircircuit_str
@@ -118,8 +115,7 @@ real*8 :: grid_rho, grid_alpha
      
         !open(unit=49,file='dina_data.dat', form='formatted')
      
-call file2buffer(ConfigFile, io_unit, buffer)
-call xml2eg_parse_memory(buffer, doc)
+call xml2eg_parse_memory(codeparam%parameters_value, doc)
 
          
          call xml2eg_get(doc, 'grid_n', grid_n)
@@ -466,7 +462,6 @@ call xml2eg_get(doc, 'rms_noise', rms_noise)
           
           
 call xml2eg_free_doc(doc)
-deallocate(buffer)
 	!close(49)
         
         
