@@ -1,0 +1,143 @@
+diff --git a/imas/iwrap/dina_imas/dina_params_imas.f90 b/imas/iwrap/dina_imas/dina_params_imas.f90
+index b709343..9eb527c 100644
+--- a/imas/iwrap/dina_imas/dina_params_imas.f90
++++ b/imas/iwrap/dina_imas/dina_params_imas.f90
+@@ -91,6 +91,7 @@ character(len=200):: gaps_r_str, gaps_z_str
+ character(len=200):: ncircuit_str, dircircuit_str
+ 
+ common /pf_circuit/ ncirc, dircirc
++      common /c_scr_data_c1/pf_c1(kf)
+ integer :: ncirc(kf), dircirc(kf)
+ 
+ ! ! ITER
+@@ -544,20 +545,22 @@ call xml2eg_free_doc(doc)
+         
+         
+ 
+-!         pf(1:npf) = 0.d0
+-! 
+-!         do i=1,size(psch%pf_active%coil)
+-!                 if (associated(psch%pf_active%coil(i)%current%reference%data)) then
+-!                         pf(ncirc(i)) = dircirc(i)*psch%pf_active%coil(i)%current%reference%data(1)*tpl_dir*1.d-3*pf_turns(ncirc(i))
+-!                 endif
+-!         enddo
+-! 
+-! 	do i=1,npf
+-! 
+-! 	  pf0(i)=pf(i)
+-!           pf_c1(i)=pf(i)
+-! 
+-! 	end do
++         pf(1:npf) = 0.d0
++
++         do i=1,size(psch%pf_active%coil)
++                 if (associated(psch%pf_active%coil(i)%current%reference)) then
++                         if (size(psch%pf_active%coil(i)%current%reference) > 0) then
++                                 pf(ncirc(i)) = dircirc(i)*psch%pf_active%coil(i)%current%reference(1)*tpl_dir*1.d-3*pf_turns(ncirc(i))
++                         endif
++                 endif
++         enddo
++
++ 	do i=1,npf
++
++ 	  pf0(i)=pf(i)
++           pf_c1(i)=pf(i)
++
++ 	end do
+         
+         
+ 2	FORMAT(/,2(2x,1PE10.3))
+diff --git a/imas/iwrap/wf_iter/dina_wf.py b/imas/iwrap/wf_iter/dina_wf.py
+index 9ae58cb..8b82588 100755
+--- a/imas/iwrap/wf_iter/dina_wf.py
++++ b/imas/iwrap/wf_iter/dina_wf.py
+@@ -129,7 +129,10 @@ class DINA_Workflow:
+     self.IMAS_Output.put(idslist["pulse_schedule"])
+     self.IMAS_Output.put(idslist["pulse_schedule_term"], occurrence = 1)
+     self.IMAS_Output.put(idslist['em_coupling'])
+-    self.IMAS_Output.put(idslist['wall'])
++    # The legacy ITER_MD wall IDS contains 102 vessel units, while DD 3.42
++    # allows at most 5 occurrences.  DINA/GREEN already consumed the full
++    # wall in memory; do not re-write this incompatible IDS to the output.
++    # self.IMAS_Output.put(idslist['wall'])
+     
+     self.IMAS_Output.put(idslist['workflow'])
+     self.IMAS_Output.put(idslist['dataset_description'])
+@@ -394,7 +397,12 @@ class DINA_Workflow:
+       idslist['pf_active'].time = [0.]
+       for i in range(len(idslist['pulse_schedule'].pf_active.coil)):
+         idslist['pf_active'].coil[i].current.data.resize(1) # = np.zeros(1)
+-        idslist['pf_active'].coil[i].current.data[0] = idslist['pulse_schedule'].pf_active.coil[i].current.reference[0]
++        # Some pulse_schedule datasets (e.g. test/170 run 1) leave the VS3
++        # coils (12, 13) without a reference waveform. Keep the initial
++        # current from input_pf_active for those coils instead of indexing
++        # an empty array.
++        if len(idslist['pulse_schedule'].pf_active.coil[i].current.reference) > 0:
++          idslist['pf_active'].coil[i].current.data[0] = idslist['pulse_schedule'].pf_active.coil[i].current.reference[0]
+ 
+   
+ 
+diff --git a/src/controllers/kmc/contr_lim_wrapper.c b/src/controllers/kmc/contr_lim_wrapper.c
+index 1a386be..f8d975d 100644
+--- a/src/controllers/kmc/contr_lim_wrapper.c
++++ b/src/controllers/kmc/contr_lim_wrapper.c
+@@ -14,6 +14,7 @@
+ /* %%%-SFUNWIZ_wrapper_includes_Changes_BEGIN --- EDIT HERE TO _END */
+ #include <math.h>
+ #include <stdio.h>
++#include <errno.h>
+ /* %%%-SFUNWIZ_wrapper_includes_Changes_END --- EDIT HERE TO _BEGIN */
+ #define u_width 20
+ #define y_width 1
+@@ -51,6 +52,8 @@ N_in=*n_in; N_out=*n_out;
+ 
+ if(kl==0){
+ f=fopen("./Controllers/contr_lim.flat","r");
++if(f==NULL){printf("ERROR contr_lim fopen failed errno=%d\n",errno); return;}
++printf("contr_lim file opened %p\n",(void*)f);
+ fscanf(f,"%d ",&N_st);
+ for(i=0; i<N_st+N_out; i++) for(j=0;j<N_st+N_in; j++) fscanf(f,"%lf",y[i]+j);
+ fclose(f);
+@@ -88,6 +91,8 @@ N_in=*n_in; N_out=*n_out;
+ 
+ if(kl==0){
+ f=fopen("./Controllers/contr_lim.flat","r");
++if(f==NULL){printf("ERROR contr_lim fopen failed errno=%d\n",errno); return;}
++printf("contr_lim file opened %p\n",(void*)f);
+ fscanf(f,"%d ",&N_st);
+ for(i=0; i<N_st+N_out; i++) for(j=0;j<N_st+N_in; j++) fscanf(f,"%lf",y[i]+j);
+ fclose(f);
+diff --git a/tools/pyutil/pulse_schedule.py b/tools/pyutil/pulse_schedule.py
+index 89c0431..855ac36 100644
+--- a/tools/pyutil/pulse_schedule.py
++++ b/tools/pyutil/pulse_schedule.py
+@@ -743,7 +743,11 @@ def main():
+     
+   
+   imas_obj1 = imas.DBEntry('imas:mdsplus?user=public;pulse=111001;run=203;database=ITER_MD;version=3', 'r')
+-  imas_obj1.open()
++  # IMAS-Python >=2.0 opens the entry in the constructor
++  try:
++    imas_obj1.open()
++  except RuntimeError:
++    pass
+   pfa_md = imas_obj1.get('pf_active')
+   imas_obj1.close()
+   
+@@ -752,9 +756,13 @@ def main():
+   
+   
+   imas_obj = imas.DBEntry(uri, 'a')
+-  status,_ = imas_obj.open()
+-  print('IMAS open status:')
+-  print(status)
++  # IMAS-Python >=2.0 opens the entry in the constructor
++  try:
++    status,_ = imas_obj.open()
++    print('IMAS open status:')
++    print(status)
++  except RuntimeError:
++    status = 0
+   if status != 0:
+     imas_obj.create()
+   imas_obj.put(ps)
